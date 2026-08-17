@@ -1,5 +1,7 @@
 # PFX Unpacker for PC
 
+![PFX Unpacker](app_image.jpg)
+
 Unpacks Atari ST executables packed with PFX / PFXPAK (Markus Fritze / Thomas Quester). Produces the same result as using PFXPAK [Uncompress] on a real ST — a standard, runnable TOS executable.
 
 ## Requirements
@@ -11,16 +13,19 @@ Unpacks Atari ST executables packed with PFX / PFXPAK (Markus Fritze / Thomas Qu
 
 **Windows:** Double-click `start_app.bat` — it creates a local `.venv` and installs dependencies from `requirements.txt`, then launches the app. If `.venv` isn't set up yet, `start_app.bat` automatically triggers `install.bat` first; you can also run `install.bat` directly ahead of time if you just want dependencies installed without launching the app. Command-line arguments are passed through, e.g. `start_app.bat packed.prg --identify`.
 
+**GUI:** run with no arguments. Source is Browse-only (pick a packed file; typing a path directly isn't allowed). Output defaults to `<name>_unpacked.prg` in the same folder as the source, and is freely editable before you click Unpack.
+
 **Manual (any platform):**
 
 ```
 python pfx_unpacker.py packed.prg
 python pfx_unpacker.py packed.prg -o output.prg
 python pfx_unpacker.py packed.prg --identify
-
-GUI: run with no arguments (requires PySimpleGUI)
-     Note: Output files are created in the same directory as the input file
 ```
+
+## Building a standalone .exe
+
+`build.bat` builds `dist\PFX Unpacker.exe` via PyInstaller (custom icon, no console window for GUI use) — no need to wait on the GitHub release workflow. The compiled exe stays windowed when double-clicked, but automatically attaches to your terminal's console and prints normally when run with CLI arguments from an existing shell.
 
 ## Examples
 

@@ -32,6 +32,12 @@ try:
 except ImportError:
     HAS_GUI = False
 
+def _resource_path(name: str) -> Path:
+    """Find a data file next to the script, or inside a PyInstaller bundle."""
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
+    return base / name
+
+
 RING_PREFILL = 4078          # LZSS ring-buffer prefix: 4078 spaces
 RING_SIZE    = 4096          # ring modulus (12-bit address space)
 MIN_MATCH    = 3             # minimum back-reference copy length
@@ -220,30 +226,61 @@ def run_cli(argv: list[str] | None = None) -> int:
 # GUI
 # ---------------------------------------------------------------------------
 
+# Same structure/brightness as GFA Detokenizer's theme, hue-shifted warm
+# (cool navy -> warm charcoal-brown) via an R<->B channel swap so lightness
+# and saturation stay identical -- a distinct identity, not just a recolor.
+PFX_THEME = {
+    "BACKGROUND": "#2E2620",       # dark charcoal-brown window background
+    "TEXT": "#EDEAE8",             # near-white body text
+    "INPUT": "#FFFFFF",            # white input fields
+    "TEXT_INPUT": "#30241C",       # dark text inside input fields
+    "SCROLL": "#2E2620",
+    "BUTTON": ("#FFFFFF", "#70513B"),  # white text on muted terracotta-brown
+    "PROGRESS": ("#000000", "#000000"),
+    "BORDER": 1,
+    "SLIDER_DEPTH": 0,
+    "PROGRESS_DEPTH": 0,
+}
+ACCENT_COLOR = "#E8B16F"   # subtitle / accent peach-gold
+MUTED_COLOR = "#A0938A"    # de-emphasized secondary text (credit line)
+INFO_TEXT = "#E0703F"      # coral/burnt-orange, for the stats line
+
+
 def run_gui() -> None:
     if not HAS_GUI:
         raise SystemExit("PySimpleGUI not installed; use CLI mode.")
 
+    sg.theme_add_new("PFXDark", PFX_THEME)
+    sg.theme("PFXDark")
+
     layout = [
         [sg.Text("PFX Unpacker", font=("Helvetica", 16, "bold"))],
-        [sg.Text("Decompress Atari ST executables packed with PFX/PFXPAK", font=("Helvetica", 10), text_color="lightblue")],
+        [sg.Text("Decompress Atari ST executables packed with PFX/PFXPAK",
+                 font=("Helvetica", 10), text_color=ACCENT_COLOR)],
         [sg.Text("")],  # Spacing
         [
             sg.Text("Source:", size=(8, 1)),
-            sg.Input(key="-SRC-", enable_events=True, size=(45, 1)),
+            sg.Input(key="-SRC-", enable_events=True, size=(45, 1),
+                     disabled=True, use_readonly_for_disable=False),
             sg.FileBrowse(file_types=(("Atari executables", "*.prg;*.tos;*.ttp"),)),
         ],
-        [sg.Text("PFX:"), sg.Text("-", key="-INFO-", size=(50, 1))],
+        [sg.Text("", size=(8, 1)), sg.Text("-", key="-INFO-", size=(50, 1),
+                                            font=("Helvetica", 9), text_color=INFO_TEXT)],
         [
             sg.Text("Output:", size=(8, 1)),
-            sg.Input(key="-DEST-", size=(45, 1), readonly=True),
+            sg.Input(key="-DEST-", size=(45, 1)),
             sg.Button("Unpack", key="-UNPACK-", disabled=True),
         ],
-        [sg.Text("", key="-STATUS-", size=(60, 1))],
+        [sg.Text("", size=(8, 1)), sg.Text("-", key="-STATUS-", size=(60, 1),
+                                            font=("Helvetica", 9), text_color=INFO_TEXT)],
         [sg.Text("")],  # Spacing
-        [sg.Button("Exit"), sg.Push(), sg.Text("by Jeff Molofee (NeHe)", font=("Helvetica", 8), text_color="lightgray")],
+        [sg.Button("Exit"), sg.Push(), sg.Text("by Jeff Molofee (NeHe)", font=("Helvetica", 8), text_color=MUTED_COLOR)],
     ]
-    window = sg.Window("PFX Unpacker", layout, finalize=True)
+    icon_path = _resource_path("icon.ico")
+    window = sg.Window(
+        "PFX Unpacker", layout, finalize=True,
+        icon=str(icon_path) if icon_path.exists() else None,
+    )
     src_full_path = None  # Store full path internally
     dest_full_path = None
 
@@ -266,11 +303,20 @@ def run_gui() -> None:
                 window["-STATUS-"].update("")
             except Exception as exc:
                 window["-INFO-"].update(f"Not PFX: {exc}")
+                window["-DEST-"].update("")
                 window["-UNPACK-"].update(disabled=True)
 
-        if event == "-UNPACK-" and src_full_path and dest_full_path:
+        if event == "-UNPACK-" and src_full_path:
+            dest_name = values["-DEST-"].strip()
+            if not dest_name:
+                sg.popup_error("Output filename can't be empty.")
+                continue
+            # User may have edited just the filename -- keep it alongside
+            # the source file, same as the default behavior.
+            dest_full_path = src_full_path.with_name(dest_name)
             try:
                 _, dest_size, info = unpack_file(src_full_path, dest_full_path)
+                window["-DEST-"].update(dest_full_path.name)
                 window["-STATUS-"].update(
                     f"Done — {dest_size:,} bytes written to {dest_full_path.name}"
                 )
@@ -282,7 +328,29 @@ def run_gui() -> None:
 
 # ---------------------------------------------------------------------------
 
+def _attach_console_if_cli() -> None:
+    """On Windows, the compiled .exe is built windowed (no console of its
+    own) so double-clicking it for GUI mode never flashes an extra window
+    -- and, unlike a console-subsystem build, closing a console can't take
+    the GUI down with it. But that means stdout/stderr start out unusable
+    for CLI mode. When launched with args from an existing terminal, attach
+    to *that* console instead of owning one, so output is actually visible.
+    """
+    if sys.platform != "win32" or len(sys.argv) <= 1:
+        return
+    try:
+        import ctypes
+
+        ATTACH_PARENT_PROCESS = -1
+        if ctypes.windll.kernel32.AttachConsole(ATTACH_PARENT_PROCESS):
+            sys.stdout = open("CONOUT$", "w")
+            sys.stderr = open("CONOUT$", "w")
+    except Exception:
+        pass
+
+
 def main() -> int:
+    _attach_console_if_cli()
     if len(sys.argv) > 1:
         return run_cli()
     if HAS_GUI:
