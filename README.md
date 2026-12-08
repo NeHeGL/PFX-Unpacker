@@ -60,3 +60,9 @@ python pfx_unpacker.py {filename}.prg --identify
 
 - Keep the original packed .prg to run on real hardware; some programs check their own filename or file size at startup.
 - Tested with: PFXPAK.TTP, SYNC7.PRG, HDFORMAT.PRG, MSA_II_3.PRG, SOLITAR.PRG
+
+## Support
+
+If you find this project useful, you can support my work on [Ko-fi](https://ko-fi.com/nehegl).
+
+[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/nehegl)
